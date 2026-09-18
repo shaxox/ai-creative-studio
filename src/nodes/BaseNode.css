@@ -1,0 +1,156 @@
+/* ============================================================
+   BaseNode — Custom React Flow Node Component
+   ============================================================ */
+
+.base-node {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  min-width: 220px;
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-family);
+  color: var(--text-primary);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  position: relative;
+}
+
+.base-node--selected {
+  border-color: var(--border-focus);
+  box-shadow: var(--shadow-lg), var(--shadow-glow);
+}
+
+.base-node--error {
+  padding: var(--space-4);
+  color: var(--accent-error);
+  border-color: var(--accent-error);
+}
+
+/* Header */
+.base-node__header {
+  display: flex;
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  background-color: rgba(0, 0, 0, 0.2);
+  border-top-left-radius: var(--radius-lg);
+  border-top-right-radius: var(--radius-lg);
+  border-top-width: 3px;
+  border-top-style: solid;
+  border-bottom: 1px solid var(--border-subtle);
+  user-select: none;
+}
+
+.base-node__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: var(--space-2);
+  flex-shrink: 0;
+}
+
+.base-node__title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.3px;
+}
+
+/* Ports Section */
+.base-node__ports {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.base-node__ports-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.base-node__ports-col--right {
+  align-items: flex-end;
+}
+
+.base-node__port-row {
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding: 2px var(--space-3);
+  min-height: 20px;
+}
+
+.base-node__port-row--right {
+  justify-content: flex-end;
+}
+
+/* Port labels */
+.port-label {
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+  user-select: none;
+}
+
+.port-label--input {
+  margin-left: var(--space-2);
+}
+
+.port-label--output {
+  margin-right: var(--space-2);
+}
+
+/* Node body */
+.base-node__body {
+  padding: var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+/* React Flow Handle Overrides */
+.react-flow__handle.port-handle {
+  width: 10px;
+  height: 10px;
+  background-color: var(--bg-surface);
+  border: 2px solid var(--border-default);
+  transition: transform var(--transition-fast), border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.react-flow__handle.port-handle:hover {
+  transform: scale(1.3);
+  background-color: var(--bg-elevated);
+}
+
+/* Port colors by data type */
+.react-flow__handle.port-handle--string {
+  border-color: #60a5fa;
+}
+.react-flow__handle.port-handle--string:hover {
+  background-color: rgba(96, 165, 250, 0.2);
+}
+
+.react-flow__handle.port-handle--image {
+  border-color: #a78bfa;
+}
+.react-flow__handle.port-handle--image:hover {
+  background-color: rgba(167, 139, 250, 0.2);
+}
+
+.react-flow__handle.port-handle--video {
+  border-color: #f472b6;
+}
+.react-flow__handle.port-handle--video:hover {
+  background-color: rgba(244, 114, 182, 0.2);
+}
+
+.react-flow__handle.port-handle--file {
+  border-color: #fbbf24;
+}
+.react-flow__handle.port-handle--file:hover {
+  background-color: rgba(251, 191, 36, 0.2);
+}
+
+.react-flow__handle.port-handle--any {
+  border-color: #9ca3af;
+}
+.react-flow__handle.port-handle--any:hover {
+  background-color: rgba(156, 163, 175, 0.2);
+}

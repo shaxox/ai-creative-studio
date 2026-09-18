@@ -1,66 +1,7 @@
 import { useState } from 'react';
 import './NodeLibrary.css';
 
-/* -------- Node category data (static for Phase 1) -------- */
-
-interface NodeEntry {
-  readonly id: string;
-  readonly label: string;
-}
-
-interface NodeCategory {
-  readonly id: string;
-  readonly label: string;
-  readonly color: string;
-  readonly nodes: readonly NodeEntry[];
-}
-
-const NODE_CATEGORIES: readonly NodeCategory[] = [
-  {
-    id: 'inputs',
-    label: 'Inputs',
-    color: 'var(--node-input)',
-    nodes: [
-      { id: 'text-input', label: 'Text Input' },
-      { id: 'image-input', label: 'Image Input' },
-      { id: 'video-input', label: 'Video Input' },
-      { id: 'file-input', label: 'File Input' },
-    ],
-  },
-  {
-    id: 'processing',
-    label: 'AI / Processing',
-    color: 'var(--node-processing)',
-    nodes: [
-      { id: 'prompt-processor', label: 'Prompt Processor' },
-      { id: 'image-generator', label: 'Image Generator' },
-      { id: 'image-editor', label: 'Image Editor' },
-      { id: 'upscaler', label: 'Upscaler' },
-      { id: 'background-remover', label: 'Background Remover' },
-    ],
-  },
-  {
-    id: 'outputs',
-    label: 'Outputs',
-    color: 'var(--node-output)',
-    nodes: [
-      { id: 'image-output', label: 'Image Output' },
-      { id: 'video-output', label: 'Video Output' },
-      { id: 'file-export', label: 'File Export' },
-    ],
-  },
-  {
-    id: 'utilities',
-    label: 'Utilities',
-    color: 'var(--node-utility)',
-    nodes: [
-      { id: 'passthrough', label: 'Passthrough' },
-      { id: 'combine', label: 'Combine' },
-      { id: 'conditional', label: 'Conditional' },
-      { id: 'preview', label: 'Preview' },
-    ],
-  },
-] as const;
+import { getNodeDefinitionsByCategory } from '../../nodes/registry';
 
 /* -------- Component -------- */
 
@@ -73,7 +14,9 @@ export function NodeLibrary() {
   };
 
   const queryLower = searchQuery.toLowerCase();
-  const filteredCategories = NODE_CATEGORIES.map((cat) => ({
+  const categories = getNodeDefinitionsByCategory();
+  
+  const filteredCategories = categories.map((cat) => ({
     ...cat,
     nodes: cat.nodes.filter((n) =>
       n.label.toLowerCase().includes(queryLower)
