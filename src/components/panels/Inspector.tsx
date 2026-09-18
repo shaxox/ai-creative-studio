@@ -1,0 +1,41 @@
+import './Inspector.css';
+
+export function Inspector() {
+  return (
+    <aside className="inspector" aria-label="Node inspector">
+      <div className="inspector__header">
+        <h2 className="inspector__title">Inspector</h2>
+      </div>
+
+      <div className="inspector__body">
+        <div className="inspector__empty-state">
+          <div className="inspector__empty-icon" aria-hidden="true">
+            <svg
+              width="40"
+              height="40"
+              viewBox="0 0 40 40"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <rect
+                x="6"
+                y="6"
+                width="28"
+                height="28"
+                rx="4"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeDasharray="3 3"
+              />
+              <circle cx="20" cy="20" r="3" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+          </div>
+          <p className="inspector__empty-title">No Selection</p>
+          <p className="inspector__empty-description">
+            Select a node on the canvas to view and edit its properties.
+          </p>
+        </div>
+      </div>
+    </aside>
+  );
+}
