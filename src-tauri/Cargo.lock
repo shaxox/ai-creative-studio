@@ -1008,7 +1008,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "flowman-temp"
+name = "flowman"
 version = "0.1.0"
 dependencies = [
  "serde",
