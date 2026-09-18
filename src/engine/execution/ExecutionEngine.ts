@@ -107,6 +107,24 @@ export class ExecutionEngine {
       // Resolve inputs from upstream outputs
       const resolvedInputs = this.resolveInputs(nodeId, edgeMap, outputs);
 
+      // Check for missing upstream outputs (upstream failed or was skipped)
+      const requiredEdges = edgeMap.get(nodeId) ?? [];
+      const missingUpstream = requiredEdges.filter(
+        (edge) => !outputs.has(edge.source),
+      );
+      if (missingUpstream.length > 0) {
+        nodeExec.status = 'skipped';
+        nodeExec.completedAt = new Date().toISOString();
+        this.addLog(
+          nodeExec,
+          'warn',
+          `Skipped: missing input from ${missingUpstream.map((e) => e.source).join(', ')}`,
+        );
+        this.updateProgress(execution);
+        onUpdate?.(this.snapshot(execution));
+        continue;
+      }
+
       // Execute with retry
       let success = false;
       for (let attempt = 0; attempt <= this.config.maxRetries; attempt++) {
@@ -174,20 +192,35 @@ export class ExecutionEngine {
       if (!success && nodeExec.status !== 'cancelled') {
         nodeExec.status = 'failed';
         nodeExec.completedAt = new Date().toISOString();
-        execution.status = 'failed';
-        execution.error = `Node "${node.label}" failed after ${nodeExec.attempts} attempt(s)`;
-        this.markRemainingSkipped(execution, nodeId);
-        break;
+        // Don't break — let independent branches continue.
+        // Nodes that depend on this one will be caught by the upstream check.
+        this.addLog(nodeExec, 'error', `Failed after ${nodeExec.attempts} attempt(s)`);
+        this.updateProgress(execution);
+        onUpdate?.(this.snapshot(execution));
+        continue;
       }
 
       this.updateProgress(execution);
       onUpdate?.(this.snapshot(execution));
     }
 
-    // 7. Finalize
+    // 7. Finalize — determine overall status from node results
     if (execution.status === 'running') {
-      execution.status = 'completed';
-      execution.progress = 100;
+      const hasFailed = execution.nodeExecutions.some((n) => n.status === 'failed');
+      const hasCancelled = execution.nodeExecutions.some((n) => n.status === 'cancelled');
+
+      if (hasCancelled) {
+        execution.status = 'cancelled';
+      } else if (hasFailed) {
+        execution.status = 'failed';
+        const failedNodes = execution.nodeExecutions
+          .filter((n) => n.status === 'failed')
+          .map((n) => n.nodeLabel);
+        execution.error = `Failed node(s): ${failedNodes.join(', ')}`;
+      } else {
+        execution.status = 'completed';
+        execution.progress = 100;
+      }
     }
     execution.completedAt = new Date().toISOString();
     this.abortController = null;
@@ -290,18 +323,6 @@ export class ExecutionEngine {
     }
   }
 
-  private markRemainingSkipped(execution: Execution, afterNodeId: string): void {
-    const idx = execution.executionOrder.indexOf(afterNodeId);
-    for (let i = idx + 1; i < execution.executionOrder.length; i++) {
-      const ne = execution.nodeExecutions.find(
-        (n) => n.nodeId === execution.executionOrder[i],
-      );
-      if (ne && ne.status === 'pending') {
-        ne.status = 'skipped';
-        this.addLog(ne, 'info', 'Skipped due to upstream failure');
-      }
-    }
-  }
 
   private addLog(nodeExec: NodeExecution, level: LogEntry['level'], message: string): void {
     nodeExec.logs.push({
