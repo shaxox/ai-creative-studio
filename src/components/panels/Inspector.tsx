@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useOnSelectionChange, type Node } from '@xyflow/react';
+import { ExecutionPanel } from './ExecutionPanel';
 import './Inspector.css';
 
 export function Inspector() {
@@ -50,6 +51,8 @@ export function Inspector() {
           </div>
         )}
       </div>
+
+      <ExecutionPanel />
     </aside>
   );
 }
