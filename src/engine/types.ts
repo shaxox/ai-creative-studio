@@ -80,6 +80,9 @@ export interface Project {
   script: Script | null;
   scenes: Scene[];
 
+  // Project-level asset library (normalized — NOT nested inside shots)
+  assets: Asset[];
+
   // Project-level creative direction
   visualStyle: VisualStyle | null;
   voiceProfile: VoiceProfile | null;
@@ -140,8 +143,8 @@ export interface Shot {
   startTime: number;               // position in project timeline (seconds)
   status: ShotStatus;
 
-  // Generated assets for this shot
-  assets: Asset[];
+  // References to project-level assets used in this shot
+  assetRefs: AssetReference[];
 
   // Visual parameters
   cameraAngle?: string;
@@ -154,7 +157,7 @@ export interface Shot {
 }
 
 // ============================================================
-// Asset
+// Asset (Project-level — reusable across shots, scenes, timeline)
 // ============================================================
 
 export type AssetType =
@@ -176,15 +179,45 @@ export type AssetStatus =
 
 export interface Asset {
   id: ID;
-  shotId: ID;
+  projectId: ID;                   // belongs to the PROJECT, not a shot
   type: AssetType;
+  name: string;                    // human-readable label
   status: AssetStatus;
   filePath: string | null;
   previewUrl: string | null;
   metadata: Record<string, unknown>;
   version: number;
+  createdAt: Timestamp;
   generatedAt: Timestamp | null;
   error: string | null;
+}
+
+// ============================================================
+// Asset Reference (how shots/timeline items link to assets)
+// ============================================================
+
+/**
+ * Describes the role an asset plays within a shot or timeline.
+ * This is what makes asset REUSE possible — the same asset can
+ * appear in multiple shots with different roles.
+ */
+export type AssetRole =
+  | 'primary-visual'               // main image/video for the shot
+  | 'background'
+  | 'overlay'
+  | 'logo'
+  | 'character'
+  | 'voiceover'
+  | 'background-music'
+  | 'sound-effect'
+  | 'subtitle'
+  | 'reference';                   // creative reference, not rendered
+
+export interface AssetReference {
+  assetId: ID;                     // points to Asset.id in project.assets[]
+  role: AssetRole;
+  sceneId?: ID;                    // optional context
+  shotId?: ID;                     // optional context
 }
 
 // ============================================================

@@ -13,7 +13,7 @@ import { createUISlice, type UISlice } from './uiSlice';
 export type FlowmanStore = ProjectSlice & JobSlice & UISlice;
 
 export const useFlowmanStore = create<FlowmanStore>()((...args) => ({
-  ...createProjectSlice(args[0]),
+  ...createProjectSlice(args[0], args[1]),
   ...createJobSlice(args[0], args[1]),
   ...createUISlice(args[0]),
 }));
