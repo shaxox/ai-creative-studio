@@ -14,6 +14,40 @@ import { contextBridge, ipcRenderer } from 'electron';
 const flowmanAPI = {
   /** Get the application version. */
   getVersion: (): Promise<string> => ipcRenderer.invoke('app:getVersion'),
+
+  // ---- Projects ----
+  projects: {
+    create: (data: unknown): Promise<{ success: boolean }> =>
+      ipcRenderer.invoke('projects:create', data),
+    load: (projectId: string): Promise<unknown> =>
+      ipcRenderer.invoke('projects:load', projectId),
+    save: (data: unknown): Promise<{ success: boolean }> =>
+      ipcRenderer.invoke('projects:save', data),
+    delete: (projectId: string): Promise<{ success: boolean }> =>
+      ipcRenderer.invoke('projects:delete', projectId),
+    list: (): Promise<unknown[]> =>
+      ipcRenderer.invoke('projects:list'),
+    rename: (projectId: string, newTitle: string): Promise<{ success: boolean }> =>
+      ipcRenderer.invoke('projects:rename', projectId, newTitle),
+  },
+
+  // ---- Workflows ----
+  workflows: {
+    save: (projectId: string, data: unknown): Promise<{ success: boolean }> =>
+      ipcRenderer.invoke('workflows:save', projectId, data),
+    load: (projectId: string, workflowId: string): Promise<unknown> =>
+      ipcRenderer.invoke('workflows:load', projectId, workflowId),
+  },
+
+  // ---- Executions ----
+  executions: {
+    save: (projectId: string, data: unknown): Promise<{ success: boolean }> =>
+      ipcRenderer.invoke('executions:save', projectId, data),
+    list: (projectId: string): Promise<unknown[]> =>
+      ipcRenderer.invoke('executions:list', projectId),
+    load: (projectId: string, executionId: string): Promise<unknown> =>
+      ipcRenderer.invoke('executions:load', projectId, executionId),
+  },
 };
 
 contextBridge.exposeInMainWorld('flowman', flowmanAPI);

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PersistenceService } from './persistence/PersistenceService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -14,6 +15,7 @@ const RENDERER_DIST = path.join(__dirname, '../dist');
 const PRELOAD_PATH = path.join(__dirname, 'preload.mjs');
 
 let mainWindow: BrowserWindow | null = null;
+let persistence: PersistenceService | null = null;
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -49,15 +51,77 @@ function createWindow(): void {
   });
 }
 
-// ---- IPC Handlers (foundation for future phases) ----
+// ---- Initialize Persistence ----
 
-ipcMain.handle('app:getVersion', () => {
-  return app.getVersion();
-});
+function initPersistence(): void {
+  persistence = new PersistenceService();
+}
+
+// ---- IPC Handlers ----
+
+function registerIpcHandlers(): void {
+  // App
+  ipcMain.handle('app:getVersion', () => app.getVersion());
+
+  // Projects
+  ipcMain.handle('projects:create', (_event, data) => {
+    persistence!.createProject(data);
+    return { success: true };
+  });
+
+  ipcMain.handle('projects:load', (_event, projectId: string) => {
+    return persistence!.loadProject(projectId);
+  });
+
+  ipcMain.handle('projects:save', (_event, data) => {
+    persistence!.saveProject(data);
+    return { success: true };
+  });
+
+  ipcMain.handle('projects:delete', (_event, projectId: string) => {
+    persistence!.deleteProject(projectId);
+    return { success: true };
+  });
+
+  ipcMain.handle('projects:list', () => {
+    return persistence!.listProjects();
+  });
+
+  ipcMain.handle('projects:rename', (_event, projectId: string, newTitle: string) => {
+    persistence!.renameProject(projectId, newTitle);
+    return { success: true };
+  });
+
+  // Workflows
+  ipcMain.handle('workflows:save', (_event, projectId: string, data) => {
+    persistence!.saveWorkflow(projectId, data);
+    return { success: true };
+  });
+
+  ipcMain.handle('workflows:load', (_event, projectId: string, workflowId: string) => {
+    return persistence!.loadWorkflow(projectId, workflowId);
+  });
+
+  // Executions
+  ipcMain.handle('executions:save', (_event, projectId: string, data) => {
+    persistence!.saveExecution(projectId, data);
+    return { success: true };
+  });
+
+  ipcMain.handle('executions:list', (_event, projectId: string) => {
+    return persistence!.listExecutions(projectId);
+  });
+
+  ipcMain.handle('executions:load', (_event, projectId: string, executionId: string) => {
+    return persistence!.loadExecution(projectId, executionId);
+  });
+}
 
 // ---- Application Lifecycle ----
 
 app.whenReady().then(() => {
+  initPersistence();
+  registerIpcHandlers();
   createWindow();
 
   app.on('activate', () => {
@@ -74,4 +138,9 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
+});
+
+app.on('will-quit', () => {
+  // Close all databases on shutdown
+  persistence?.closeAll();
 });
