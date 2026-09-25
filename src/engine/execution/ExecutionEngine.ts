@@ -12,10 +12,13 @@
  * - Report overall execution progress
  * 
  * The engine is provider-agnostic. It delegates actual node
- * execution to whatever Provider is injected.
+ * execution to whatever Provider is injected — either directly
+ * or via a ProviderService which routes requests automatically.
  */
 
-import type { Provider, ProviderOutput } from '../providers/types';
+import type { Provider, ProviderOutput, ProviderRequest, ExecutionContext, OnProgress } from '../providers/types';
+import { ProviderError } from '../providers/types';
+import type { ProviderService } from '../providers/ProviderService';
 import type {
   WorkflowGraph,
   Execution,
@@ -31,6 +34,8 @@ export type OnExecutionUpdate = (execution: Execution) => void;
 export interface ExecutionConfig {
   maxRetries: number;
   retryDelayMs: number;
+  projectId?: string;
+  workflowId?: string;
 }
 
 const DEFAULT_CONFIG: ExecutionConfig = {
@@ -38,14 +43,46 @@ const DEFAULT_CONFIG: ExecutionConfig = {
   retryDelayMs: 1000,
 };
 
+/**
+ * Internal abstraction that allows the engine to execute through
+ * either a raw Provider or a ProviderService without branching.
+ */
+interface ExecutionBackend {
+  execute(request: ProviderRequest, onProgress: OnProgress): Promise<import('../providers/types').ProviderResult>;
+  getProviderId(): string;
+}
+
 export class ExecutionEngine {
-  private provider: Provider;
+  private backend: ExecutionBackend;
   private config: ExecutionConfig;
   private abortController: AbortController | null = null;
 
-  constructor(provider: Provider, config: Partial<ExecutionConfig> = {}) {
-    this.provider = provider;
+  /**
+   * Create an execution engine.
+   *
+   * @param providerOrService - A Provider (direct) or ProviderService (routed)
+   * @param config - Engine configuration
+   */
+  constructor(providerOrService: Provider | ProviderService, config: Partial<ExecutionConfig> = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
+
+    // Duck-type check: ProviderService has `registry` and `router` properties.
+    // A Provider has `metadata`.
+    if ('registry' in providerOrService && 'router' in providerOrService) {
+      // ProviderService path — route each execution request
+      const service = providerOrService as ProviderService;
+      this.backend = {
+        execute: (request, onProgress) => service.execute(request, onProgress),
+        getProviderId: () => 'service',
+      };
+    } else {
+      // Direct Provider path — backward compatible
+      const provider = providerOrService as Provider;
+      this.backend = {
+        execute: (request, onProgress) => provider.execute(request, onProgress),
+        getProviderId: () => provider.metadata.id,
+      };
+    }
   }
 
   /**
@@ -72,7 +109,7 @@ export class ExecutionEngine {
     // 3. Create execution record
     const execution: Execution = {
       id: crypto.randomUUID(),
-      workflowId: graph.nodes.length > 0 ? 'workflow' : '',
+      workflowId: this.config.workflowId ?? (graph.nodes.length > 0 ? 'workflow' : ''),
       status: 'running',
       startedAt: new Date().toISOString(),
       completedAt: null,
@@ -125,6 +162,16 @@ export class ExecutionEngine {
         continue;
       }
 
+      // Build execution context for the provider
+      const context: ExecutionContext = {
+        projectId: this.config.projectId ?? '',
+        workflowId: this.config.workflowId ?? '',
+        executionId: execution.id,
+        nodeId,
+        providerId: this.backend.getProviderId(),
+        signal: this.abortController.signal,
+      };
+
       // Execute with retry
       let success = false;
       for (let attempt = 0; attempt <= this.config.maxRetries; attempt++) {
@@ -139,37 +186,53 @@ export class ExecutionEngine {
         onUpdate?.(this.snapshot(execution));
 
         try {
-          const result = await this.provider.execute(
-            {
-              nodeType: node.type,
-              params: node.data,
-              inputs: resolvedInputs,
-            },
+          // Build provider request
+          const request: ProviderRequest = {
+            capability: this.inferCapability(node.type),
+            nodeType: node.type,
+            params: node.data,
+            inputs: resolvedInputs,
+            context,
+          };
+
+          const result = await this.backend.execute(
+            request,
             (progress, message) => {
               nodeExec.progress = progress;
               nodeExec.progressMessage = message;
               this.updateProgress(execution);
               onUpdate?.(this.snapshot(execution));
             },
-            this.abortController.signal,
           );
 
-          // Success
+          // Success — extract normalized output
           nodeExec.status = 'completed';
           nodeExec.progress = 100;
           nodeExec.completedAt = new Date().toISOString();
-          nodeExec.outputs = { default: result };
+          nodeExec.outputs = { default: result.output };
           nodeExec.error = null;
-          this.addLog(nodeExec, 'info', 'Completed successfully');
+          this.addLog(
+            nodeExec,
+            'info',
+            `Completed in ${result.durationMs}ms (provider: ${result.providerId})`,
+          );
 
           // Store output for downstream nodes
           const nodeOutputs = new Map<string, ProviderOutput>();
-          nodeOutputs.set('default', result);
+          nodeOutputs.set('default', result.output);
           outputs.set(nodeId, nodeOutputs);
 
           success = true;
           break;
         } catch (err) {
+          // Handle ProviderError
+          if (err instanceof ProviderError && err.code === 'CANCELLED') {
+            nodeExec.status = 'cancelled';
+            this.addLog(nodeExec, 'info', 'Cancelled');
+            break;
+          }
+
+          // Handle legacy AbortError
           if (err instanceof DOMException && err.name === 'AbortError') {
             nodeExec.status = 'cancelled';
             this.addLog(nodeExec, 'info', 'Cancelled');
@@ -177,10 +240,11 @@ export class ExecutionEngine {
           }
 
           const errorMsg = err instanceof Error ? err.message : String(err);
+          const isRetryable = err instanceof ProviderError ? err.retryable : true;
           nodeExec.error = errorMsg;
           this.addLog(nodeExec, 'error', `Failed: ${errorMsg}`);
 
-          if (attempt < this.config.maxRetries) {
+          if (attempt < this.config.maxRetries && isRetryable) {
             this.addLog(nodeExec, 'info', `Retrying in ${this.config.retryDelayMs}ms...`);
             nodeExec.status = 'queued';
             onUpdate?.(this.snapshot(execution));
@@ -235,6 +299,21 @@ export class ExecutionEngine {
   }
 
   // ---- Private helpers ----
+
+  /** Infer the provider capability from a node type. */
+  private inferCapability(nodeType: string): import('../providers/types').ProviderCapability {
+    const mapping: Record<string, import('../providers/types').ProviderCapability> = {
+      'text-input': 'TEXT_GENERATION',
+      'image-generator': 'IMAGE_GENERATION',
+      'upscaler': 'IMAGE_UPSCALING',
+      'image-input': 'IMAGE_GENERATION',
+      'image-output': 'IMAGE_GENERATION',
+      'video-output': 'TEXT_TO_VIDEO',
+      'prompt-processor': 'TEXT_GENERATION',
+      'background-remover': 'BACKGROUND_REMOVAL',
+    };
+    return mapping[nodeType] ?? 'TEXT_GENERATION';
+  }
 
   private createNodeExecutions(
     graph: WorkflowGraph,
@@ -340,3 +419,4 @@ export class ExecutionEngine {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }
+

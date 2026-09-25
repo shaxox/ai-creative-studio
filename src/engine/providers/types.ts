@@ -1,69 +1,278 @@
 /**
- * Provider Abstraction — Interface for all AI/execution backends.
- * 
- * Every provider (Mock, ComfyUI, Local AI, Cloud) must implement
- * this interface. The execution engine is provider-agnostic.
+ * Provider Domain Types — Production-grade provider abstraction.
+ *
+ * This module defines the complete type system for the provider layer.
+ * All providers (Mock, ComfyUI, Local AI, Cloud) share these types.
+ * Provider-specific details NEVER leak into the execution engine.
  */
+
+// ============================================================
+// Identity
+// ============================================================
+
+export type ProviderId = string;
+
+export type ProviderType =
+  | 'mock'
+  | 'comfyui'
+  | 'local'
+  | 'cloud';
+
+// ============================================================
+// Capabilities
+// ============================================================
 
 export type ProviderCapability =
-  | 'text-generation'
-  | 'image-generation'
-  | 'video-generation'
-  | 'voice-generation'
-  | 'music-generation'
-  | 'upscaling'
-  | 'background-removal'
-  | 'compositing';
+  | 'IMAGE_GENERATION'
+  | 'IMAGE_EDITING'
+  | 'IMAGE_UPSCALING'
+  | 'IMAGE_TO_VIDEO'
+  | 'TEXT_TO_VIDEO'
+  | 'TEXT_TO_SPEECH'
+  | 'MUSIC_GENERATION'
+  | 'SOUND_EFFECT_GENERATION'
+  | 'TEXT_GENERATION'
+  | 'BACKGROUND_REMOVAL'
+  | 'COMPOSITING';
 
-export interface ProviderInfo {
-  id: string;
+export interface ProviderCapabilities {
+  supported: ProviderCapability[];
+}
+
+// ============================================================
+// Status / Health
+// ============================================================
+
+export type ProviderStatus =
+  | 'UNKNOWN'
+  | 'AVAILABLE'
+  | 'UNAVAILABLE'
+  | 'CONFIGURATION_ERROR'
+  | 'AUTH_ERROR'
+  | 'BUSY';
+
+export interface ProviderHealth {
+  status: ProviderStatus;
+  message?: string;
+  checkedAt: string;
+  latencyMs?: number;
+}
+
+// ============================================================
+// Metadata
+// ============================================================
+
+export interface ProviderMetadata {
+  id: ProviderId;
   name: string;
+  type: ProviderType;
   version: string;
-  capabilities: ProviderCapability[];
+  description?: string;
+  capabilities: ProviderCapabilities;
+}
+
+// ============================================================
+// Configuration
+// ============================================================
+
+/**
+ * Provider configuration. Each provider type defines its own config shape.
+ * Credentials are NEVER stored inline — use CredentialRef.
+ */
+export interface ProviderConfig {
+  providerId: ProviderId;
+  enabled: boolean;
+  settings: Record<string, unknown>;
+  credentialRef?: CredentialRef;
 }
 
 /**
- * Input passed to a provider for node execution.
+ * Reference to a credential stored outside the application state.
+ * NEVER contains the actual secret.
  */
-export interface ProviderInput {
+export interface CredentialRef {
+  source: 'env' | 'keychain' | 'config-file';
+  key: string;
+}
+
+// ============================================================
+// Models
+// ============================================================
+
+export interface ModelDescriptor {
+  modelId: string;
+  providerId: ProviderId;
+  displayName: string;
+  capabilities: ProviderCapability[];
+  inputTypes: string[];
+  outputTypes: string[];
+  supportedResolutions?: string[];
+  metadata: Record<string, unknown>;
+}
+
+// ============================================================
+// Execution Context
+// ============================================================
+
+export interface ExecutionContext {
+  projectId: string;
+  workflowId: string;
+  executionId: string;
+  nodeId: string;
+  providerId: ProviderId;
+  modelId?: string;
+  signal: AbortSignal;
+  workingDir?: string;
+  metadata?: Record<string, unknown>;
+}
+
+// ============================================================
+// Request / Response
+// ============================================================
+
+export interface ProviderRequest {
+  capability: ProviderCapability;
   nodeType: string;
   params: Record<string, unknown>;
-  inputs: Record<string, ProviderOutput>;  // outputs from upstream nodes
+  inputs: Record<string, ProviderOutput>;
+  context: ExecutionContext;
 }
 
 /**
- * Output returned by a provider after execution.
+ * Normalized provider output. All providers return this format.
+ * Provider-specific response structures are converted to this
+ * by the provider adapter before reaching the execution engine.
  */
 export interface ProviderOutput {
-  type: string;                            // matches the port data type
-  value: unknown;                          // the actual data
-  metadata: Record<string, unknown>;       // provider-specific info
+  type: string;
+  value: unknown;
+  metadata: Record<string, unknown>;
 }
 
 /**
- * Progress callback signature.
+ * Full result returned by a provider execution.
  */
+export interface ProviderResult {
+  output: ProviderOutput;
+  requestId: string;
+  providerId: ProviderId;
+  modelId?: string;
+  durationMs: number;
+  timestamp: string;
+}
+
+// ============================================================
+// Progress
+// ============================================================
+
 export type OnProgress = (progress: number, message?: string) => void;
 
+// ============================================================
+// Errors
+// ============================================================
+
+export type ProviderErrorCode =
+  | 'PROVIDER_UNAVAILABLE'
+  | 'INVALID_CONFIGURATION'
+  | 'AUTHENTICATION_ERROR'
+  | 'MODEL_NOT_FOUND'
+  | 'UNSUPPORTED_CAPABILITY'
+  | 'INVALID_REQUEST'
+  | 'RATE_LIMITED'
+  | 'TIMEOUT'
+  | 'CANCELLED'
+  | 'PROVIDER_EXECUTION_ERROR'
+  | 'UNKNOWN';
+
+export class ProviderError extends Error {
+  readonly code: ProviderErrorCode;
+  readonly providerId: ProviderId;
+  readonly retryable: boolean;
+
+  constructor(
+    code: ProviderErrorCode,
+    message: string,
+    providerId: ProviderId,
+    retryable = false,
+  ) {
+    super(message);
+    this.name = 'ProviderError';
+    this.code = code;
+    this.providerId = providerId;
+    this.retryable = retryable;
+  }
+}
+
+// ============================================================
+// Provider Interface
+// ============================================================
+
 /**
- * The provider interface. All backends implement this.
+ * The Provider contract. All backends implement this.
+ *
+ * Design principles:
+ * - Small interface — only essential methods
+ * - Capability-aware — providers declare what they can do
+ * - Health-aware — providers report availability
+ * - Normalized outputs — no provider-specific leakage
  */
 export interface Provider {
-  readonly info: ProviderInfo;
+  readonly metadata: ProviderMetadata;
 
-  /** Check if this provider can execute a given node type. */
-  canExecute(nodeType: string): boolean;
+  /** Check provider availability and configuration. */
+  healthCheck(): Promise<ProviderHealth>;
+
+  /** Validate that this provider is correctly configured. */
+  validateConfig(config: ProviderConfig): Promise<{ valid: boolean; errors: string[] }>;
+
+  /** List available models. */
+  listModels(): Promise<ModelDescriptor[]>;
+
+  /** Check if this provider supports a specific capability. */
+  supportsCapability(capability: ProviderCapability): boolean;
 
   /**
-   * Execute a node. Returns output data.
-   * 
-   * @param input - The node input (params + upstream outputs)
-   * @param onProgress - Callback for progress updates (0-100)
-   * @param signal - AbortSignal for cancellation support
+   * Execute a provider request.
+   * Returns a normalized ProviderResult.
    */
   execute(
-    input: ProviderInput,
+    request: ProviderRequest,
     onProgress: OnProgress,
-    signal: AbortSignal,
-  ): Promise<ProviderOutput>;
+  ): Promise<ProviderResult>;
 }
+
+// ============================================================
+// Capability Labels (display-friendly)
+// ============================================================
+
+export const CAPABILITY_LABELS: Record<ProviderCapability, string> = {
+  IMAGE_GENERATION: 'Image Generation',
+  IMAGE_EDITING: 'Image Editing',
+  IMAGE_UPSCALING: 'Image Upscaling',
+  IMAGE_TO_VIDEO: 'Image to Video',
+  TEXT_TO_VIDEO: 'Text to Video',
+  TEXT_TO_SPEECH: 'Text to Speech',
+  MUSIC_GENERATION: 'Music Generation',
+  SOUND_EFFECT_GENERATION: 'Sound Effect Generation',
+  TEXT_GENERATION: 'Text Generation',
+  BACKGROUND_REMOVAL: 'Background Removal',
+  COMPOSITING: 'Compositing',
+};
+
+// ============================================================
+// All capabilities list
+// ============================================================
+
+export const ALL_CAPABILITIES: ProviderCapability[] = [
+  'IMAGE_GENERATION',
+  'IMAGE_EDITING',
+  'IMAGE_UPSCALING',
+  'IMAGE_TO_VIDEO',
+  'TEXT_TO_VIDEO',
+  'TEXT_TO_SPEECH',
+  'MUSIC_GENERATION',
+  'SOUND_EFFECT_GENERATION',
+  'TEXT_GENERATION',
+  'BACKGROUND_REMOVAL',
+  'COMPOSITING',
+];

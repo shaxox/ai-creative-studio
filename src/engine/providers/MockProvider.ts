@@ -1,17 +1,30 @@
 /**
  * MockProvider — Development/test implementation of the Provider interface.
- * 
+ *
  * Simulates execution time, progress, success, failure, and cancellation.
  * Does NOT generate real AI content. Returns clearly marked mock data.
+ *
+ * Implements the full Phase 4 provider contract:
+ * - metadata + capabilities
+ * - health check
+ * - model discovery
+ * - config validation
+ * - normalized execution
  */
 
 import type {
   Provider,
-  ProviderInfo,
-  ProviderInput,
+  ProviderMetadata,
+  ProviderHealth,
+  ProviderConfig,
+  ModelDescriptor,
+  ProviderCapability,
+  ProviderRequest,
+  ProviderResult,
   ProviderOutput,
   OnProgress,
 } from './types';
+import { ProviderError } from './types';
 
 const MOCK_EXECUTION_TIMES: Record<string, number> = {
   'text-input': 200,
@@ -25,55 +38,152 @@ const MOCK_EXECUTION_TIMES: Record<string, number> = {
   'default': 1000,
 };
 
-/** Configurable failure rate for testing error handling. */
-const MOCK_FAILURE_RATE = 0.0;  // 0 = never fail, 0.1 = 10% chance
+/** Mock models for testing model discovery. */
+const MOCK_MODELS: ModelDescriptor[] = [
+  {
+    modelId: 'mock-sdxl',
+    providerId: 'mock',
+    displayName: 'Mock SDXL',
+    capabilities: ['IMAGE_GENERATION', 'IMAGE_EDITING'],
+    inputTypes: ['text'],
+    outputTypes: ['image'],
+    metadata: { resolution: '1024x1024' },
+  },
+  {
+    modelId: 'mock-video',
+    providerId: 'mock',
+    displayName: 'Mock Video Gen',
+    capabilities: ['TEXT_TO_VIDEO', 'IMAGE_TO_VIDEO'],
+    inputTypes: ['text', 'image'],
+    outputTypes: ['video'],
+    metadata: { maxDuration: 10 },
+  },
+  {
+    modelId: 'mock-tts',
+    providerId: 'mock',
+    displayName: 'Mock TTS',
+    capabilities: ['TEXT_TO_SPEECH'],
+    inputTypes: ['text'],
+    outputTypes: ['audio'],
+    metadata: {},
+  },
+  {
+    modelId: 'mock-music',
+    providerId: 'mock',
+    displayName: 'Mock Music Gen',
+    capabilities: ['MUSIC_GENERATION', 'SOUND_EFFECT_GENERATION'],
+    inputTypes: ['text'],
+    outputTypes: ['audio'],
+    metadata: {},
+  },
+  {
+    modelId: 'mock-upscaler',
+    providerId: 'mock',
+    displayName: 'Mock Upscaler',
+    capabilities: ['IMAGE_UPSCALING'],
+    inputTypes: ['image'],
+    outputTypes: ['image'],
+    metadata: { maxScale: 4 },
+  },
+];
 
 export class MockProvider implements Provider {
-  readonly info: ProviderInfo = {
+  readonly metadata: ProviderMetadata = {
     id: 'mock',
     name: 'Mock Provider',
-    version: '1.0.0',
-    capabilities: [
-      'text-generation',
-      'image-generation',
-      'video-generation',
-      'voice-generation',
-      'music-generation',
-      'upscaling',
-      'background-removal',
-      'compositing',
-    ],
+    type: 'mock',
+    version: '2.0.0',
+    description: 'Development/test provider. Returns mock data, no real AI execution.',
+    capabilities: {
+      supported: [
+        'IMAGE_GENERATION',
+        'IMAGE_EDITING',
+        'IMAGE_UPSCALING',
+        'IMAGE_TO_VIDEO',
+        'TEXT_TO_VIDEO',
+        'TEXT_TO_SPEECH',
+        'MUSIC_GENERATION',
+        'SOUND_EFFECT_GENERATION',
+        'TEXT_GENERATION',
+        'BACKGROUND_REMOVAL',
+        'COMPOSITING',
+      ],
+    },
   };
 
-  canExecute(_nodeType: string): boolean {
-    // Mock provider can execute any node type
-    return true;
+  /** Configurable failure rate for testing (0 = never, 0.1 = 10%). */
+  failureRate = 0.0;
+
+  /** Simulate unavailability for testing. */
+  private _forceUnavailable = false;
+
+  setUnavailable(unavailable: boolean): void {
+    this._forceUnavailable = unavailable;
+  }
+
+  // ---- Provider Contract ----
+
+  async healthCheck(): Promise<ProviderHealth> {
+    if (this._forceUnavailable) {
+      return {
+        status: 'UNAVAILABLE',
+        message: 'Mock provider forced unavailable for testing',
+        checkedAt: new Date().toISOString(),
+      };
+    }
+    return {
+      status: 'AVAILABLE',
+      message: 'Mock provider is always available',
+      checkedAt: new Date().toISOString(),
+      latencyMs: 1,
+    };
+  }
+
+  async validateConfig(_config: ProviderConfig): Promise<{ valid: boolean; errors: string[] }> {
+    // Mock provider requires no configuration
+    return { valid: true, errors: [] };
+  }
+
+  async listModels(): Promise<ModelDescriptor[]> {
+    return [...MOCK_MODELS];
+  }
+
+  supportsCapability(capability: ProviderCapability): boolean {
+    return this.metadata.capabilities.supported.includes(capability);
   }
 
   async execute(
-    input: ProviderInput,
+    request: ProviderRequest,
     onProgress: OnProgress,
-    signal: AbortSignal,
-  ): Promise<ProviderOutput> {
+  ): Promise<ProviderResult> {
+    const startTime = Date.now();
+
+    // Check cancellation from context
+    if (request.context.signal.aborted) {
+      throw new ProviderError('CANCELLED', 'Execution cancelled', this.metadata.id);
+    }
+
     const executionTime =
-      MOCK_EXECUTION_TIMES[input.nodeType] ?? MOCK_EXECUTION_TIMES['default'];
+      MOCK_EXECUTION_TIMES[request.nodeType] ?? MOCK_EXECUTION_TIMES['default'];
 
     // Simulate progress in 10 steps
     const steps = 10;
     const stepTime = executionTime / steps;
 
     for (let i = 1; i <= steps; i++) {
-      // Check cancellation
-      if (signal.aborted) {
-        throw new DOMException('Execution cancelled', 'AbortError');
+      if (request.context.signal.aborted) {
+        throw new ProviderError('CANCELLED', 'Execution cancelled', this.metadata.id);
       }
 
       await this.delay(stepTime);
 
       // Simulate random failure
-      if (MOCK_FAILURE_RATE > 0 && Math.random() < MOCK_FAILURE_RATE / steps) {
-        throw new Error(
-          `[MockProvider] Simulated failure for node type "${input.nodeType}"`,
+      if (this.failureRate > 0 && Math.random() < this.failureRate / steps) {
+        throw new ProviderError(
+          'PROVIDER_EXECUTION_ERROR',
+          `Simulated failure for node type "${request.nodeType}"`,
+          this.metadata.id,
+          true, // retryable
         );
       }
 
@@ -83,12 +193,23 @@ export class MockProvider implements Provider {
       );
     }
 
-    // Generate mock output based on node type
-    return this.generateMockOutput(input);
+    const output = this.generateMockOutput(request);
+    const durationMs = Date.now() - startTime;
+
+    return {
+      output,
+      requestId: crypto.randomUUID(),
+      providerId: this.metadata.id,
+      modelId: request.context.modelId,
+      durationMs,
+      timestamp: new Date().toISOString(),
+    };
   }
 
-  private generateMockOutput(input: ProviderInput): ProviderOutput {
-    const { nodeType, params } = input;
+  // ---- Mock Output Generation ----
+
+  private generateMockOutput(request: ProviderRequest): ProviderOutput {
+    const { nodeType, params } = request;
 
     switch (nodeType) {
       case 'text-input':
@@ -101,7 +222,7 @@ export class MockProvider implements Provider {
       case 'image-generator':
         return {
           type: 'image',
-          value: null,  // no real image
+          value: null,
           metadata: {
             provider: 'mock',
             nodeType,

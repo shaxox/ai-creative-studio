@@ -48,6 +48,25 @@ const flowmanAPI = {
     load: (projectId: string, executionId: string): Promise<unknown> =>
       ipcRenderer.invoke('executions:load', projectId, executionId),
   },
+
+  // ---- Providers ----
+  providers: {
+    /** List all registered providers with their capabilities and health. */
+    list: (): Promise<unknown[]> =>
+      ipcRenderer.invoke('providers:list'),
+    /** Check health for one or all providers. */
+    health: (providerId?: string): Promise<unknown> =>
+      ipcRenderer.invoke('providers:health', providerId),
+    /** Query capabilities — optionally filter by a specific capability. */
+    capabilities: (capability?: string): Promise<unknown[]> =>
+      ipcRenderer.invoke('providers:capabilities', capability),
+    /** Discover available models — optionally filter by capability. */
+    models: (capability?: string): Promise<unknown[]> =>
+      ipcRenderer.invoke('providers:models', capability),
+    /** Validate a provider's configuration. */
+    validateConfig: (providerId: string): Promise<{ valid: boolean; errors: string[] }> =>
+      ipcRenderer.invoke('providers:validateConfig', providerId),
+  },
 };
 
 contextBridge.exposeInMainWorld('flowman', flowmanAPI);

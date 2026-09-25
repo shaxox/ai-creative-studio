@@ -1,25 +1,29 @@
-/**
- * Hardening Tests — Phase 3C stress tests for the execution engine.
- * 
- * Tests branching, failure propagation, cancellation edge cases,
- * data flow, state consistency, and provider boundary.
- */
-
 import { describe, it, expect } from 'vitest';
 import { ExecutionEngine } from '../engine/execution/ExecutionEngine';
 import { validateGraph, resolveExecutionOrder } from '../engine/execution/GraphValidator';
-import type { Provider, ProviderInput, ProviderOutput, OnProgress, ProviderInfo } from '../engine/providers/types';
+import type {
+  Provider,
+  ProviderMetadata,
+  ProviderHealth,
+  ProviderConfig,
+  ModelDescriptor,
+  ProviderCapability,
+  ProviderRequest,
+  ProviderResult,
+  OnProgress,
+} from '../engine/providers/types';
 import type { WorkflowGraph } from '../engine/execution/types';
 
 // ============================================================
 // Helper: a provider that fails on specific node types
 // ============================================================
 class FailingProvider implements Provider {
-  readonly info: ProviderInfo = {
+  readonly metadata: ProviderMetadata = {
     id: 'failing',
     name: 'Failing Provider',
+    type: 'mock',
     version: '1.0.0',
-    capabilities: [],
+    capabilities: { supported: [] },
   };
 
   private failOnTypes: Set<string>;
@@ -28,29 +32,46 @@ class FailingProvider implements Provider {
     this.failOnTypes = new Set(failOnTypes);
   }
 
-  canExecute(): boolean {
+  async healthCheck(): Promise<ProviderHealth> {
+    return { status: 'AVAILABLE', checkedAt: new Date().toISOString() };
+  }
+
+  async validateConfig(_config: ProviderConfig): Promise<{ valid: boolean; errors: string[] }> {
+    return { valid: true, errors: [] };
+  }
+
+  async listModels(): Promise<ModelDescriptor[]> {
+    return [];
+  }
+
+  supportsCapability(_cap: ProviderCapability): boolean {
     return true;
   }
 
   async execute(
-    input: ProviderInput,
+    request: ProviderRequest,
     onProgress: OnProgress,
-    signal: AbortSignal,
-  ): Promise<ProviderOutput> {
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  ): Promise<ProviderResult> {
+    if (request.context.signal.aborted) throw new DOMException('Aborted', 'AbortError');
 
     // Simulate a tiny delay
     await new Promise((r) => setTimeout(r, 10));
 
-    if (this.failOnTypes.has(input.nodeType)) {
-      throw new Error(`Simulated failure for ${input.nodeType}`);
+    if (this.failOnTypes.has(request.nodeType)) {
+      throw new Error(`Simulated failure for ${request.nodeType}`);
     }
 
     onProgress(100, 'Done');
     return {
-      type: 'any',
-      value: `output-of-${input.nodeType}`,
-      metadata: { nodeType: input.nodeType },
+      output: {
+        type: 'any',
+        value: `output-of-${request.nodeType}`,
+        metadata: { nodeType: request.nodeType },
+      },
+      requestId: crypto.randomUUID(),
+      providerId: 'failing',
+      durationMs: 10,
+      timestamp: new Date().toISOString(),
     };
   }
 }
@@ -403,13 +424,25 @@ describe('Provider boundary', () => {
   });
 
   it('engine works with any provider that implements the interface', async () => {
-    // Minimal inline provider
+    // Minimal inline provider using Phase 4 contract
     const minimalProvider: Provider = {
-      info: { id: 'min', name: 'Minimal', version: '0', capabilities: [] },
-      canExecute: () => true,
-      execute: async (_input, onProgress) => {
+      metadata: {
+        id: 'min', name: 'Minimal', type: 'mock', version: '0',
+        capabilities: { supported: [] },
+      },
+      healthCheck: async () => ({ status: 'AVAILABLE', checkedAt: new Date().toISOString() }),
+      validateConfig: async () => ({ valid: true, errors: [] }),
+      listModels: async () => [],
+      supportsCapability: () => true,
+      execute: async (_request, onProgress) => {
         onProgress(100);
-        return { type: 'any', value: 'result', metadata: {} };
+        return {
+          output: { type: 'any', value: 'result', metadata: {} },
+          requestId: 'req',
+          providerId: 'min',
+          durationMs: 0,
+          timestamp: new Date().toISOString(),
+        };
       },
     };
 

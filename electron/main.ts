@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PersistenceService } from './persistence/PersistenceService.js';
+import { ProviderService } from '../src/engine/providers/ProviderService.js';
+import { MockProvider } from '../src/engine/providers/MockProvider.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -16,6 +18,7 @@ const PRELOAD_PATH = path.join(__dirname, 'preload.mjs');
 
 let mainWindow: BrowserWindow | null = null;
 let persistence: PersistenceService | null = null;
+let providerService: ProviderService | null = null;
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -55,6 +58,20 @@ function createWindow(): void {
 
 function initPersistence(): void {
   persistence = new PersistenceService();
+}
+
+// ---- Initialize Provider Service ----
+
+function initProviderService(): void {
+  providerService = new ProviderService();
+
+  // Register MockProvider by default for development
+  const mockProvider = new MockProvider();
+  providerService.registerProvider(mockProvider, {
+    providerId: 'mock',
+    enabled: true,
+    settings: {},
+  });
 }
 
 // ---- IPC Handlers ----
@@ -115,12 +132,56 @@ function registerIpcHandlers(): void {
   ipcMain.handle('executions:load', (_event, projectId: string, executionId: string) => {
     return persistence!.loadExecution(projectId, executionId);
   });
+
+  // ---- Providers ----
+
+  ipcMain.handle('providers:list', async () => {
+    return providerService!.listProviderSummaries();
+  });
+
+  ipcMain.handle('providers:health', async (_event, providerId?: string) => {
+    if (providerId) {
+      return providerService!.checkHealth(providerId);
+    }
+    const healthMap = await providerService!.checkAllHealth();
+    return Object.fromEntries(healthMap);
+  });
+
+  ipcMain.handle('providers:capabilities', (_event, capability?: string) => {
+    if (capability) {
+      const providers = providerService!.findByCapability(capability as any);
+      return providers.map((p) => ({
+        id: p.metadata.id,
+        name: p.metadata.name,
+        type: p.metadata.type,
+      }));
+    }
+    // Return all capabilities from all providers
+    const allProviders = providerService!.registry.listAll();
+    return allProviders.map((p) => ({
+      id: p.metadata.id,
+      name: p.metadata.name,
+      capabilities: [...p.metadata.capabilities.supported],
+    }));
+  });
+
+  ipcMain.handle('providers:models', async (_event, capability?: string) => {
+    if (capability) {
+      return providerService!.findModels(capability as any);
+    }
+    return providerService!.discoverModels();
+  });
+
+  ipcMain.handle('providers:validateConfig', async (_event, providerId: string) => {
+    return providerService!.validateConfig(providerId);
+  });
 }
 
 // ---- Application Lifecycle ----
 
 app.whenReady().then(() => {
   initPersistence();
+  initProviderService();
   registerIpcHandlers();
   createWindow();
 
