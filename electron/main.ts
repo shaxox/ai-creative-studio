@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { PersistenceService } from './persistence/PersistenceService.js';
 import { ProviderService } from '../src/engine/providers/ProviderService.js';
 import { MockProvider } from '../src/engine/providers/MockProvider.js';
+import { GeminiProvider } from '../src/engine/providers/gemini/GeminiProvider.js';
+import { CredentialService } from '../src/engine/providers/gemini/CredentialService.js';
 import { RuntimeService } from '../src/engine/runtime/RuntimeService.js';
 import { FakeRuntime } from '../src/engine/runtime/FakeRuntime.js';
 
@@ -72,6 +74,15 @@ function initProviderService(): void {
   const mockProvider = new MockProvider();
   providerService.registerProvider(mockProvider, {
     providerId: 'mock',
+    enabled: true,
+    settings: {},
+  });
+
+  // Register GeminiProvider
+  const credentialService = new CredentialService();
+  const geminiProvider = new GeminiProvider(undefined, credentialService);
+  providerService.registerProvider(geminiProvider, {
+    providerId: 'gemini',
     enabled: true,
     settings: {},
   });
@@ -188,6 +199,38 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('providers:validateConfig', async (_event, providerId: string) => {
     return providerService!.validateConfig(providerId);
+  });
+
+  // ---- Gemini Provider ----
+
+  ipcMain.handle('gemini:testConnection', async () => {
+    const gemini = providerService!.getProvider('gemini') as GeminiProvider | undefined;
+    if (!gemini) return { status: 'CONFIGURATION_ERROR', message: 'Gemini provider not registered' };
+    const result = await gemini.getClient().testConnection();
+    return { status: result };
+  });
+
+  ipcMain.handle('gemini:setCredential', (_event, apiKey: string) => {
+    const gemini = providerService!.getProvider('gemini') as GeminiProvider | undefined;
+    if (!gemini) return { success: false, error: 'Gemini provider not registered' };
+    gemini.getCredentialService().store('gemini-api-key', apiKey);
+    gemini.updateConfig({ credentialRef: { source: 'manual', key: 'gemini-api-key' } });
+    return { success: true };
+  });
+
+  ipcMain.handle('gemini:getConfig', () => {
+    const gemini = providerService!.getProvider('gemini') as GeminiProvider | undefined;
+    if (!gemini) return null;
+    return gemini.getClient().getConfig();
+  });
+
+  ipcMain.handle('gemini:getCredentialStatus', () => {
+    const gemini = providerService!.getProvider('gemini') as GeminiProvider | undefined;
+    if (!gemini) return { configured: false, masked: '(not available)' };
+    return {
+      configured: gemini.getClient().isConfigured(),
+      masked: gemini.getClient().getMaskedCredential(),
+    };
   });
 
   // ---- Runtimes ----

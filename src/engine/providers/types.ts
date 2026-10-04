@@ -91,7 +91,7 @@ export interface ProviderConfig {
  * NEVER contains the actual secret.
  */
 export interface CredentialRef {
-  source: 'env' | 'keychain' | 'config-file';
+  source: 'env' | 'keychain' | 'config-file' | 'manual';
   key: string;
 }
 

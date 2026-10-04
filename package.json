@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@google/genai": "^2.27.0",
     "@xyflow/react": "^12.11.6",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

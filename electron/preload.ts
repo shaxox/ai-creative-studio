@@ -68,6 +68,22 @@ const flowmanAPI = {
       ipcRenderer.invoke('providers:validateConfig', providerId),
   },
 
+  // ---- Gemini ----
+  gemini: {
+    /** Test Gemini API connection. */
+    testConnection: (): Promise<{ status: string; message?: string }> =>
+      ipcRenderer.invoke('gemini:testConnection'),
+    /** Set Gemini API credential. The raw key is sent once and stored securely in main process. */
+    setCredential: (apiKey: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('gemini:setCredential', apiKey),
+    /** Get Gemini configuration (without raw credential). */
+    getConfig: (): Promise<unknown> =>
+      ipcRenderer.invoke('gemini:getConfig'),
+    /** Check credential status (configured/masked, never raw key). */
+    getCredentialStatus: (): Promise<{ configured: boolean; masked: string }> =>
+      ipcRenderer.invoke('gemini:getCredentialStatus'),
+  },
+
   // ---- AI Runtime ----
   aiRuntime: {
     /** List all registered runtimes with status and capabilities. */
