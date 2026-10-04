@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { PersistenceService } from './persistence/PersistenceService.js';
 import { ProviderService } from '../src/engine/providers/ProviderService.js';
 import { MockProvider } from '../src/engine/providers/MockProvider.js';
+import { RuntimeService } from '../src/engine/runtime/RuntimeService.js';
+import { FakeRuntime } from '../src/engine/runtime/FakeRuntime.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,6 +21,7 @@ const PRELOAD_PATH = path.join(__dirname, 'preload.mjs');
 let mainWindow: BrowserWindow | null = null;
 let persistence: PersistenceService | null = null;
 let providerService: ProviderService | null = null;
+let runtimeService: RuntimeService | null = null;
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -72,6 +75,17 @@ function initProviderService(): void {
     enabled: true,
     settings: {},
   });
+}
+
+// ---- Initialize Runtime Service ----
+
+async function initRuntimeService(): Promise<void> {
+  runtimeService = new RuntimeService();
+
+  // Register and initialize FakeRuntime for development
+  const fakeRuntime = new FakeRuntime();
+  await runtimeService.registerRuntime(fakeRuntime);
+  await runtimeService.initializeRuntime('fake');
 }
 
 // ---- IPC Handlers ----
@@ -175,13 +189,36 @@ function registerIpcHandlers(): void {
   ipcMain.handle('providers:validateConfig', async (_event, providerId: string) => {
     return providerService!.validateConfig(providerId);
   });
+
+  // ---- Runtimes ----
+
+  ipcMain.handle('runtime:list', () => {
+    return runtimeService!.listRuntimeSummaries();
+  });
+
+  ipcMain.handle('runtime:health', async (_event, runtimeId?: string) => {
+    if (runtimeId) {
+      return runtimeService!.checkHealth(runtimeId);
+    }
+    const healthMap = await runtimeService!.checkAllHealth();
+    return Object.fromEntries(healthMap);
+  });
+
+  ipcMain.handle('runtime:models', () => {
+    return runtimeService!.listModelSummaries();
+  });
+
+  ipcMain.handle('runtime:resources', () => {
+    return runtimeService!.getResourceStatus();
+  });
 }
 
 // ---- Application Lifecycle ----
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   initPersistence();
   initProviderService();
+  await initRuntimeService();
   registerIpcHandlers();
   createWindow();
 
@@ -201,7 +238,9 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('will-quit', () => {
+app.on('will-quit', async () => {
+  // Shut down runtimes (stops workers)
+  await runtimeService?.shutdownAll();
   // Close all databases on shutdown
   persistence?.closeAll();
 });

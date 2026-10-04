@@ -67,6 +67,22 @@ const flowmanAPI = {
     validateConfig: (providerId: string): Promise<{ valid: boolean; errors: string[] }> =>
       ipcRenderer.invoke('providers:validateConfig', providerId),
   },
+
+  // ---- AI Runtime ----
+  aiRuntime: {
+    /** List all registered runtimes with status and capabilities. */
+    listRuntimes: (): Promise<unknown[]> =>
+      ipcRenderer.invoke('runtime:list'),
+    /** Check health for one or all runtimes. */
+    getRuntimeHealth: (runtimeId?: string): Promise<unknown> =>
+      ipcRenderer.invoke('runtime:health', runtimeId),
+    /** List all registered models across runtimes. */
+    listModels: (): Promise<unknown[]> =>
+      ipcRenderer.invoke('runtime:models'),
+    /** Get current resource status (CPU, RAM, GPU, active jobs). */
+    getResourceStatus: (): Promise<unknown> =>
+      ipcRenderer.invoke('runtime:resources'),
+  },
 };
 
 contextBridge.exposeInMainWorld('flowman', flowmanAPI);
